@@ -1,22 +1,18 @@
 name: Tests
 
-on: push
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   tests:
-    name: Run iOS tests
     runs-on: macos-latest
-
     steps:
-      - name: Check out code
-        uses: actions/checkout@v2
-      - name: Run unit tests
-        run: >
-          xcodebuild
-          -project Synchronized.xcodeproj
-          -scheme SynchronizedTests
-          -sdk iphonesimulator
-          -destination "platform=iOS Simulator,name=iPhone 12"
-          -quiet
-          ONLY_ACTIVE_ARCH=NO
-          test
+      - uses: actions/checkout@v4
+      - run: |
+          udid="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          xcodebuild -project Synchronized.xcodeproj -scheme SynchronizedTests -destination "id=$udid" -quiet test
