@@ -1,81 +1,95 @@
-Synchronized ![Tests](https://github.com/ide/synchronized/actions/workflows/tests.yml/badge.svg)
-============
+# Synchronized [![Tests](https://github.com/ide/Synchronized/actions/workflows/tests.yml/badge.svg)](https://github.com/ide/Synchronized/actions/workflows/tests.yml)
 
-[![Version](https://img.shields.io/cocoapods/v/Synchronized.svg?style=flat)](http://cocoadocs.org/docsets/Synchronized)
-[![License](https://img.shields.io/cocoapods/l/Synchronized.svg?style=flat)](http://cocoadocs.org/docsets/Synchronized)
-[![Platform](https://img.shields.io/cocoapods/p/Synchronized.svg?style=flat)](http://cocoadocs.org/docsets/Synchronized)
+Exposes Objective-C's `@synchronized` directive to Swift. Like the Objective-C directive, Synchronized acquires a recursive mutex lock associated with an object, runs a closure, and releases the lock when the closure finishes or throws an Objective-C exception.
 
-Exposes Objective-C's @synchronized directive to Swift. Like the Objective-C directive, Synchronized acquires a mutex lock, runs some code, and releases the lock when the code completes or throws an exception.
+## Do you need Synchronized in modern Swift?
 
-Linking the Framework
----
+In modern Swift, Synchronized is generally not needed. Prefer the platform's native synchronization primitives:
 
-Synchronized is available through [CocoaPods](http://cocoapods.org). To install it, simply add the following line to your Podfile:
+- **`Synchronization.Mutex`** (Swift 6, iOS 18+ / macOS 15+): Use for synchronous mutual exclusion. `Mutex` is a noncopyable value type that binds the lock directly to its protected state with no separate heap allocation and provides Swift 6 concurrency safety.
+- **`OSAllocatedUnfairLock`** (`os` framework, iOS 16+ / macOS 13+): Use for synchronous mutual exclusion when supporting earlier OS versions.
+- **Swift `actor`s**: Use for asynchronous state isolation.
+- **`NSRecursiveLock`**: Use when synchronous re-entrant locking is specifically required.
 
-    pod "Synchronized", "~> 4.0"
+Synchronized remains relevant only when:
+
+- Swift code must interoperate with existing Objective-C code that locks on the exact same object using `@synchronized(object)`, sharing the Objective-C runtime's recursive monitor table.
+- A lock must unwind cleanly when an Objective-C `NSException` is thrown inside the critical section.
+
+## Linking the Framework
+
+Synchronized is available through [CocoaPods](https://cocoapods.org). To install it, add the following line to your Podfile:
+
+```ruby
+pod "Synchronized", "~> 4.0"
+```
 
 You can also use [Carthage](https://github.com/Carthage/Carthage) to fetch it from GitHub:
 
-    github "ide/Synchronized" ~> 4.0
+```
+github "ide/Synchronized" ~> 4.0
+```
 
-Once the framework is linked this Swift code should compile:
+Once the framework is linked, this Swift code compiles:
+
 ```swift
+import Foundation
 import Synchronized
 
 let x = synchronized(NSObject()) { 0 }
 ```
 
-Public API
----
+## Public API
 
 ```swift
-public func synchronized(object: AnyObject, closure: () -> Void)
+public func synchronized(_ object: AnyObject, closure: () -> Void)
 ```
 
 **Usage:**
+
 ```swift
 synchronized(mutexObject) {
-  // Code to run in your critical section
+    // Code to run in your critical section
 }
 ```
 
 ---
 
 ```swift
-public func synchronized<T>(object: AnyObject, closure: () -> T) -> T
+public func synchronized<T>(_ object: AnyObject, closure: () -> T) -> T
 ```
 
 **Usage:**
+
 ```swift
 let value = synchronized(threadUnsafeDictionary) {
-  threadUnsafeDictionary[key]
+    threadUnsafeDictionary[key]
 }
 ```
 
-Differences from `@synchronized`
----
+## Differences from `@synchronized`
 
-Objective-C's `@synchronized` is a language-level directive and does not introduce a new function scope. This means that `return` statements cause the program to return from the surrounding function that contains the `@synchronized` directive.
+Objective-C's `@synchronized` is a language-level directive and does not introduce a new function scope, so `return` exits the enclosing method:
 
 ```objc
-- (void)returnDifferenceExample
+- (void)returnDifferenceExample:(id)object
 {
-    @synchronized {
+    @synchronized(object) {
         return;
     }
     NSLog(@"This line of code does not run.");
 }
 ```
 
-In contrast, Synchronized uses closures which do introduce a function scope. Returning from a closure passed to `synchronized` exits only the closure, not the surrounding function.
+In contrast, `synchronized` takes a closure, which introduces its own function scope. Returning from the closure exits only the closure, not the enclosing function:
 
 ```swift
-func returnDifferenceExample() {
-    synchronized {
+func returnDifferenceExample(_ object: AnyObject) {
+    synchronized(object) {
         return
     }
-    println("This line of code does run.")
+    print("This line of code does run.")
 }
 ```
 
-Synchronized's closures are annotated with the `@noclosure` attribute, which removes the need to access instance variables with `self.`, so it is similar to Objective-C's `@synchronized` directive in this regard.
+The closure parameter is non-escaping (backed by `__attribute__((noescape))` in the Objective-C bridge), so code inside `synchronized` can reference instance properties and methods without explicit `self.`, matching Objective-C's `@synchronized` in that regard.
